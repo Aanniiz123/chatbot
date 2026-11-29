@@ -6,10 +6,11 @@ load_dotenv()
 
 class Settings:
     def __init__(self) -> None:
-        self.DATABASE_URL = os.getenv(
-            "DATABASE_URL",
-            "sqlite+aiosqlite:///./chatbot.db",
-        )
+        self.DATABASE_URL = os.getenv("DATABASE_URL")
+        if not self.DATABASE_URL:
+            raise RuntimeError(
+                "DATABASE_URL is missing. Add the PostgreSQL URL to backend/.env."
+            )
         self.GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
         self.GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 
