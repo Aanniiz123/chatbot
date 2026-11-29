@@ -19,9 +19,19 @@
                 </div>
             </div>
 
-            <div class="status">
-                <span class="status-dot"></span>
-                Ready to chat
+            <div class="topbar-actions">
+                <div class="status">
+                    <span class="status-dot"></span>
+                    Ready to chat
+                </div>
+                <form
+                    class="clear-form"
+                    method="post"
+                    action="{{ url_for('clear_chat') }}"
+                    onsubmit="return confirm('Clear the active conversation? This keeps the stored message archive.');"
+                >
+                    <button class="clear-button" type="submit">Clear chat</button>
+                </form>
             </div>
         </header>
 
@@ -77,10 +87,24 @@
     </main>
 
     <script>
+        const conversation = document.querySelector(".conversation.has-messages");
+        if (conversation) {
+            conversation.scrollTop = conversation.scrollHeight;
+        }
+
+        const composer = document.querySelector(".composer");
+        const sendButton = composer.querySelector("button[type='submit']");
+        composer.addEventListener("submit", () => {
+            sendButton.disabled = true;
+        });
+
         const navigationEntry = performance.getEntriesByType("navigation")[0];
 
         if (navigationEntry && navigationEntry.type === "reload") {
-            fetch("{{ url_for('clear_chat') }}", { method: "POST" })
+            fetch("{{ url_for('clear_chat') }}", {
+                method: "POST",
+                headers: { "X-Requested-With": "XMLHttpRequest" }
+            })
                 .then((response) => {
                     if (!response.ok) {
                         throw new Error(`Request failed (${response.status})`);

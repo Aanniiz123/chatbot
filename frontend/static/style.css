@@ -24,7 +24,7 @@ body {
 
 .chat-shell {
     width: min(100%, 900px);
-    min-height: min(780px, calc(100vh - 64px));
+    height: min(780px, calc(100vh - 64px));
     display: flex;
     flex-direction: column;
     overflow: hidden;
@@ -41,6 +41,33 @@ body {
     align-items: center;
     justify-content: space-between;
     border-bottom: 1px solid #f0eeee;
+}
+
+.topbar-actions {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+}
+
+.clear-form {
+    margin: 0;
+}
+
+.clear-button {
+    padding: 8px 12px;
+    border: 1px solid #e8e5e5;
+    border-radius: 9px;
+    color: #696969;
+    background: #fff;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.clear-button:hover {
+    color: #a91f1f;
+    border-color: #e7bcbc;
+    background: #fff8f8;
 }
 
 .brand {
@@ -118,11 +145,6 @@ body {
 
 .message-row.assistant .message-bubble {
     border-bottom-left-radius: 5px;
-}
-
-.message-bubble.error {
-    color: #a91f1f;
-    background: #fff0f0;
 }
 
 .notice {
@@ -266,6 +288,7 @@ body {
     }
 
     .chat-shell {
+        height: 100vh;
         min-height: 100vh;
         border: 0;
         border-radius: 0;
@@ -273,6 +296,12 @@ body {
 
     .topbar {
         padding: 16px;
+    }
+
+    .topbar-actions {
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 8px;
     }
 
     .conversation {
