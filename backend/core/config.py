@@ -1,0 +1,22 @@
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
+
+
+class Settings:
+    def __init__(self) -> None:
+        self.DATABASE_URL = os.getenv(
+            "DATABASE_URL",
+            "sqlite+aiosqlite:///./chatbot.db",
+        )
+        self.GROQ_MODEL = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
+        self.GROQ_API_KEY = os.getenv("GROQ_API_KEY")
+
+        if not self.GROQ_API_KEY:
+            raise RuntimeError(
+                "GROQ_API_KEY is missing. Add it to backend/.env."
+            )
+
+
+settings = Settings()
