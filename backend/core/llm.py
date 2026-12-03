@@ -2,8 +2,6 @@ from langchain_groq import ChatGroq
 from core.config import settings
 
 
-
-
 class LLM:
     def __init__(self):
         self.model = settings.GROQ_MODEL

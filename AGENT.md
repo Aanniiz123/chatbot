@@ -1,78 +1,106 @@
 # Project Agent Guide
 
-## Project overview
+## Overview
 
-This repository contains a Flask/Jinja chat frontend and a FastAPI backend. The backend runs a LangGraph workflow with Groq and uses PostgreSQL for both active graph checkpoints and a separate ORM message archive.
+Flask/Jinja frontend plus a FastAPI backend. The backend runs a LangGraph chatbot with Groq. Conversation memory is **only** `chat_message_history` in PostgreSQL, keyed by `session_id` (the thread id). There is no LangGraph Postgres checkpointer.
 
-Keep changes focused and preserve the existing folder structure unless a requested feature requires otherwise.
+Keep changes focused. Keep the current folder layout unless a feature needs a new path.
 
-## Request and storage flow
+## Layout
 
-1. The browser renders `frontend/templates/chat.html` through Flask in `frontend/app.py`.
-2. The browser posts messages to Flask's `/chat` route. Flask forwards JSON, including the browser session's `session_id`, to FastAPI.
-3. FastAPI's `/chat` route invokes the graph in `backend/core/chat_graph.py`. The `session_id` is the LangGraph `thread_id`, so the PostgreSQL checkpointer restores context from earlier turns.
-4. After a successful graph response, `backend/app/services/chat.py` stores the user and assistant messages in the ORM archive.
-5. Flask loads displayed messages from FastAPI's `/chat/{session_id}/history` endpoint.
+- `frontend/` — Flask app, Jinja chat UI, static CSS
+- `backend/` — FastAPI app, LangGraph, SQLAlchemy, Alembic
+- `backend/app/app.py` — FastAPI instance, lifespan, router registration
+- `backend/app/routers/` — HTTP routes (`root.py`, `chat.py`)
+- `backend/app/services/chat.py` — load/save/clear memory and invoke the graph
+- `backend/app/models/` — ORM (`model.py`) and Pydantic schemas (`schemas.py`)
+- `backend/core/` — graph, LLM, state, settings, SQLAlchemy `Base`
+- `backend/migrations/` — Alembic env and revisions
+- `database/` — local Postgres data (gitignored)
 
-The two PostgreSQL stores have different purposes:
+## Request and memory flow
 
-- **LangGraph checkpointer:** active conversation context, persisted across requests and backend restarts. It is required by the current chat flow because archived ORM messages are not loaded into the graph for inference.
-- **SQLAlchemy archive:** durable historical message records in `chat_message_history`, including role, content, session ID, and timestamp. History retrieval also backfills checkpoint-only messages from before ORM archiving was added.
+1. Browser loads `frontend/templates/chat.html` via Flask (`frontend/app.py`).
+2. Flask keeps a `chat_session_id` in the signed cookie session.
+3. Browser POSTs to Flask `/chat`. Flask forwards JSON `{ message, session_id }` to FastAPI `POST /chat`.
+4. `invoke_chat` loads that thread’s rows from `chat_message_history`, converts them to LangChain messages, and invokes the compiled graph with history plus the new user message. The graph is compiled **without** a checkpointer; it does not persist state.
+5. After a reply, `archive_chat_turn` inserts the user and assistant rows into `chat_message_history`.
+6. Flask GET `/` loads the UI from FastAPI `GET /chat/{session_id}/history`, which reads the same table.
 
-Clearing a conversation deletes its active checkpoint and rotates the frontend session ID. It does not delete archived messages. A browser refresh triggers the same active-checkpoint clear. The frontend does not currently provide a page for browsing older archived sessions; archived history can be retrieved by its known session ID.
+Clear chat (`POST /clear` on Flask → `DELETE /chat/{session_id}/checkpoint` on FastAPI) deletes that thread’s rows, then Flask issues a new `chat_session_id`. A page refresh does **not** clear memory.
 
-## PostgreSQL and local development
+## FastAPI routes
 
-- `backend/docker-compose.yml` runs PostgreSQL 16, bound to localhost on port 5432.
-- Compose bind-mounts PostgreSQL data to the repository-root `database` folder and creates that folder if needed.
-- `/database/` is ignored by Git; do not commit database files.
-- The backend initializes ORM tables at startup with `Base.metadata.create_all()` and initializes LangGraph's checkpoint tables through `PostgresSaver.setup()`.
-- `backend/database.py` configures SQLAlchemy with the PostgreSQL psycopg driver. `DATABASE_URL` must be a PostgreSQL URL.
+Registered from `backend/app/app.py` via `app.include_router`.
 
-Start PostgreSQL from the repository root:
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/` | Welcome JSON |
+| GET | `/chat/create_session` | New UUID (thread id) |
+| POST | `/chat` | Chat; body `ChatRequest` (`message`, `session_id`) |
+| GET | `/chat/{session_id}/history` | Messages for that thread |
+| DELETE | `/chat/{session_id}/checkpoint` | Delete that thread’s `chat_message_history` rows |
+
+Keep a single FastAPI app (`app.app:app` from `backend/main.py`). Put new HTTP endpoints on an `APIRouter` and include it in `backend/app/app.py`.
+
+## Database
+
+- Table: `chat_message_history` (`id`, `session_id`, `role` user|assistant, `content`, `created_at`). Model: `ChatMessageRecord`.
+- `backend/database.py` uses `postgresql+psycopg`. `DATABASE_URL` must be PostgreSQL.
+- Startup still runs `Base.metadata.create_all()`. Schema source of truth for agents is Alembic: `backend/alembic.ini`, `backend/migrations/`, current revision `001_chat_message_history`.
+- After ORM changes, add a new revision; do not rewrite an applied revision.
+- `backend/docker-compose.yml` — Postgres 16 on `127.0.0.1:5432`, data in repo-root `database/`. Do not commit that folder.
 
 ```powershell
 docker compose -f backend\docker-compose.yml up -d
-docker compose -f backend\docker-compose.yml ps
-```
 
-Start the backend in a separate terminal:
-
-```powershell
 cd backend
+..\.venv\Scripts\python.exe -m alembic upgrade head
 ..\.venv\Scripts\python.exe main.py
 ```
-
-Start the frontend in another terminal:
 
 ```powershell
 cd frontend
 ..\.venv\Scripts\python.exe app.py
 ```
 
+Autogenerate later:
+
+```powershell
+cd backend
+..\.venv\Scripts\python.exe -m alembic revision --autogenerate -m "describe the change"
+..\.venv\Scripts\python.exe -m alembic upgrade head
+```
+
 ## Important files
 
-- `frontend/app.py` — Flask routes, signed browser session IDs, backend proxy, and history loading.
-- `frontend/templates/chat.html` — chat UI, message rendering, send/clear forms, and refresh-triggered clearing.
-- `frontend/static/style.css` — responsive UI layout and conversation scrolling.
-- `backend/main.py` — starts the active FastAPI application at `app.app:app`.
-- `backend/app/app.py` — active FastAPI lifecycle and chat, history, and checkpoint-clear endpoints.
-- `backend/app/models/model.py` — SQLAlchemy `ChatMessageRecord` model for archived messages.
-- `backend/app/models/schemas.py` — FastAPI request and response schemas. Chat requests require a session ID of at most 255 characters.
-- `backend/app/services/chat.py` — transactionally archives each successful user/assistant turn.
-- `backend/database.py` — SQLAlchemy engine, session factory, declarative base, and schema initialization.
-- `backend/core/chat_graph.py` — LangGraph node and PostgreSQL checkpointer lifecycle.
-- `backend/core/state.py` — LangGraph state schema using `add_messages`.
-- `backend/core/llm.py` — Groq chat model setup.
-- `backend/core/config.py` — backend environment configuration.
-- `backend/docker-compose.yml` — local PostgreSQL service and data mount.
+- `frontend/app.py` — Flask proxy, session id, history, clear
+- `frontend/templates/chat.html` — chat UI (send + clear; no reload-clear)
+- `frontend/static/style.css` — layout
+- `backend/main.py` — uvicorn `app.app:app`
+- `backend/app/app.py` — lifespan: init DB, `build_chat_graph()`, include routers
+- `backend/app/routers/root.py` — `GET /`
+- `backend/app/routers/chat.py` — chat/history/clear/create_session
+- `backend/app/services/chat.py` — memory by `session_id` and graph invoke
+- `backend/app/models/model.py` — `ChatMessageRecord`
+- `backend/app/models/schemas.py` — request/response; `session_id` max 255 chars
+- `backend/database.py` — engine, `SessionLocal`, `create_all`
+- `backend/core/base.py` — declarative `Base`
+- `backend/core/chat_graph.py` — `build_chat_graph()` (no checkpointer)
+- `backend/core/state.py` — `ChatState` with `add_messages`
+- `backend/core/llm.py` — Groq `ChatGroq`
+- `backend/core/config.py` — `DATABASE_URL`, `GROQ_API_KEY`, optional `GROQ_MODEL`
+- `backend/docker-compose.yml` — local Postgres
+- `backend/migrations/versions/001_create_chat_message_history.py` — initial table
 
-Keep a single active FastAPI application. `backend/main.py` starts `app.app:app`; do not add another standalone FastAPI app for the same routes. If routing is reorganized, use an `APIRouter` and register it with the active application.
+## Config
 
-## Configuration and secrets
+- Backend `.env`: `DATABASE_URL`, `GROQ_API_KEY`; `GROQ_MODEL` optional.
+- Frontend `.env`: `FLASK_SECRET_KEY`; `BACKEND_URL` optional (default `http://127.0.0.1:8000`).
+- Do not print, commit, or paste secrets. Flask talks to FastAPI server-to-server; do not add CORS unless the browser calls FastAPI directly.
 
-- Backend `.env` requires `DATABASE_URL` and `GROQ_API_KEY`; `GROQ_MODEL` is optional.
-- Frontend `.env` requires `FLASK_SECRET_KEY`; `BACKEND_URL` is optional and defaults to `http://127.0.0.1:8000`.
-- Keep secrets in ignored `.env` files or environment variables. Never print, commit, or include secret values in documentation or tests.
-- If a credential has been exposed, revoke it and replace it.
-- The frontend talks to FastAPI server-to-server. Do not add CORS middleware unless browser JavaScript begins calling FastAPI directly from another origin.
+## Do not reintroduce
+
+- LangGraph `PostgresSaver` or other checkpointer memory
+- Dual stores (checkpoint vs archive) or checkpoint backfill
+- Clearing the thread on browser refresh

@@ -1,8 +1,9 @@
 from sqlalchemy import create_engine
 from sqlalchemy.engine import make_url
-from sqlalchemy.orm import DeclarativeBase, sessionmaker
+from sqlalchemy.orm import sessionmaker
 
 from core.config import settings
+from core.base import Base
 
 
 database_url = make_url(settings.DATABASE_URL)
@@ -17,10 +18,6 @@ SessionLocal = sessionmaker(
     autoflush=False,
     expire_on_commit=False,
 )
-
-
-class Base(DeclarativeBase):
-    pass
 
 
 def initialize_database() -> None:

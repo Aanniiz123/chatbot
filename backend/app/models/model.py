@@ -10,7 +10,8 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column
-from database import Base
+
+from core.base import Base
 
 
 class ChatMessageRecord(Base):
