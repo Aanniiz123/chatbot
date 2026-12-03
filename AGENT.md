@@ -9,6 +9,8 @@ Keep changes focused. Keep the current folder layout unless a feature needs a ne
 ## Layout
 
 - `frontend/` — Flask app, Jinja chat UI, static CSS
+- `frontend/app.py` — Flask routes, chat list in cookie session, flash/redirect
+- `frontend/services/chat.py` — FastAPI proxy: create session, history, send, clear
 - `backend/` — FastAPI app, LangGraph, SQLAlchemy, Alembic
 - `backend/app/app.py` — FastAPI instance, lifespan, router registration
 - `backend/app/routers/` — HTTP routes (`root.py`, `chat.py`)
@@ -21,13 +23,13 @@ Keep changes focused. Keep the current folder layout unless a feature needs a ne
 ## Request and memory flow
 
 1. Browser loads `frontend/templates/chat.html` via Flask (`frontend/app.py`).
-2. Flask keeps a `chat_session_id` in the signed cookie session.
+2. Flask keeps `chat_session_id` and a `chats` list in the signed cookie session. New threads come from FastAPI `GET /chat/create_session`, not a local UUID.
 3. Browser POSTs to Flask `/chat`. Flask forwards JSON `{ message, session_id }` to FastAPI `POST /chat`.
 4. `invoke_chat` loads that thread’s rows from `chat_message_history`, converts them to LangChain messages, and invokes the compiled graph with history plus the new user message. The graph is compiled **without** a checkpointer; it does not persist state.
 5. After a reply, `archive_chat_turn` inserts the user and assistant rows into `chat_message_history`.
-6. Flask GET `/` loads the UI from FastAPI `GET /chat/{session_id}/history`, which reads the same table.
+6. Flask GET `/` loads the UI from FastAPI `GET /chat/{session_id}/history`, which reads the same table. `GET /?session_id=` switches to a thread already in the cookie list.
 
-Clear chat (`POST /clear` on Flask → `DELETE /chat/{session_id}/checkpoint` on FastAPI) deletes that thread’s rows, then Flask issues a new `chat_session_id`. A page refresh does **not** clear memory.
+New chat (`POST /new` on Flask → `GET /chat/create_session` on FastAPI) starts an empty thread and leaves other chats in place. Clear chat (`POST /clear` on Flask → `DELETE /chat/{session_id}/checkpoint` on FastAPI) deletes that thread’s rows and keeps the same `session_id`. A page refresh does **not** clear memory.
 
 ## FastAPI routes
 
@@ -74,8 +76,9 @@ cd backend
 
 ## Important files
 
-- `frontend/app.py` — Flask proxy, session id, history, clear
-- `frontend/templates/chat.html` — chat UI (send + clear; no reload-clear)
+- `frontend/app.py` — Flask routes, chat list, flash/redirect
+- `frontend/services/chat.py` — FastAPI proxy (create session, history, send, clear)
+- `frontend/templates/chat.html` — sidebar (new chat + list), send, clear; no reload-clear
 - `frontend/static/style.css` — layout
 - `backend/main.py` — uvicorn `app.app:app`
 - `backend/app/app.py` — lifespan: init DB, `build_chat_graph()`, include routers

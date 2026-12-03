@@ -9,82 +9,106 @@
 </head>
 
 <body>
-    <main class="chat-shell">
-        <header class="topbar">
-            <div class="brand">
-                <div class="brand-mark" aria-hidden="true">C</div>
-                <div>
-                    <h1>Chat Assistant</h1>
-                    <p>Your helpful AI companion</p>
-                </div>
-            </div>
+    <div class="app-frame">
+        <aside class="chat-sidebar" aria-label="Chats">
+            <form class="new-chat-form" method="post" action="{{ url_for('new_chat') }}">
+                <button class="new-chat-button" type="submit">New chat</button>
+            </form>
 
-            <div class="topbar-actions">
-                <div class="status">
-                    <span class="status-dot"></span>
-                    Ready to chat
-                </div>
-                <form
-                    class="clear-form"
-                    method="post"
-                    action="{{ url_for('clear_chat') }}"
-                    onsubmit="return confirm('Clear this conversation? The assistant will forget this chat.');"
-                >
-                    <button class="clear-button" type="submit">Clear chat</button>
-                </form>
-            </div>
-        </header>
+            <p class="sidebar-label">Chats</p>
+            <nav class="chat-list">
+                {% if chats %}
+                    {% for chat in chats %}
+                        <a
+                            class="chat-list-item{% if chat.id == current_session_id %} is-active{% endif %}"
+                            href="{{ url_for('home', session_id=chat.id) }}"
+                        >
+                            {{ chat.title }}
+                        </a>
+                    {% endfor %}
+                {% else %}
+                    <p class="chat-list-empty">No chats yet. Start a new one.</p>
+                {% endif %}
+            </nav>
+        </aside>
 
-        <section
-            class="conversation{% if messages %} has-messages{% endif %}"
-            aria-label="Conversation"
-        >
-            {% if messages %}
-                {% for message in messages %}
-                    <div class="message-row {{ message.role }}">
-                        <div class="message-bubble">{{ message.content }}</div>
+        <main class="chat-shell">
+            <header class="topbar">
+                <div class="brand">
+                    <div class="brand-mark" aria-hidden="true">C</div>
+                    <div>
+                        <h1>Chat Assistant</h1>
+                        <p>Your helpful AI companion</p>
                     </div>
-                {% endfor %}
-            {% else %}
-                <div class="welcome">
-                    <div class="welcome-mark" aria-hidden="true">C</div>
-                    <p class="eyebrow">YOUR AI ASSISTANT</p>
-                    <h2>How can I help you today?</h2>
-                    <p class="welcome-description">
-                        Ask a question or tell me what you would like help with.
-                    </p>
                 </div>
-            {% endif %}
 
-            {% with notices = get_flashed_messages(with_categories=true) %}
-                {% for category, notice in notices %}
-                    <p class="notice notice-{{ category }}" role="alert">
-                        {{ notice }}
-                    </p>
-                {% endfor %}
-            {% endwith %}
-        </section>
+                <div class="topbar-actions">
+                    <div class="status">
+                        <span class="status-dot"></span>
+                        Ready to chat
+                    </div>
+                    <form
+                        class="clear-form"
+                        method="post"
+                        action="{{ url_for('clear_chat') }}"
+                        onsubmit="return confirm('Clear this conversation? The assistant will forget this chat.');"
+                    >
+                        <button class="clear-button" type="submit">Clear chat</button>
+                    </form>
+                </div>
+            </header>
 
-        <form class="composer" method="post" action="{{ url_for('chat') }}">
-            <label class="sr-only" for="message">Your message</label>
-            <input
-                id="message"
-                name="message"
-                type="text"
-                placeholder="Write a message..."
-                autocomplete="off"
-                required
+            <section
+                class="conversation{% if messages %} has-messages{% endif %}"
+                aria-label="Conversation"
             >
-            <button type="submit">
-                Send
-                <span aria-hidden="true">&rarr;</span>
-            </button>
-        </form>
+                {% if messages %}
+                    {% for message in messages %}
+                        <div class="message-row {{ message.role }}">
+                            <div class="message-bubble">{{ message.content }}</div>
+                        </div>
+                    {% endfor %}
+                {% else %}
+                    <div class="welcome">
+                        <div class="welcome-mark" aria-hidden="true">C</div>
+                        <p class="eyebrow">YOUR AI ASSISTANT</p>
+                        <h2>How can I help you today?</h2>
+                        <p class="welcome-description">
+                            Ask a question or tell me what you would like help with.
+                        </p>
+                    </div>
+                {% endif %}
 
-        <p class="disclaimer">
-            AI responses can make mistakes. Check important information.
-        </p>
-    </main>
+                {% with notices = get_flashed_messages(with_categories=true) %}
+                    {% for category, notice in notices %}
+                        <p class="notice notice-{{ category }}" role="alert">
+                            {{ notice }}
+                        </p>
+                    {% endfor %}
+                {% endwith %}
+            </section>
+
+            <form class="composer" method="post" action="{{ url_for('chat') }}">
+                <label class="sr-only" for="message">Your message</label>
+                <input
+                    id="message"
+                    name="message"
+                    type="text"
+                    placeholder="Write a message..."
+                    autocomplete="off"
+                    required
+                >
+                <button type="submit">
+                    Send
+                    <span aria-hidden="true">&rarr;</span>
+                </button>
+            </form>
+
+            <p class="disclaimer">
+                AI responses can make mistakes. Check important information.
+            </p>
+        </main>
+    </div>
 
     <script>
         const conversation = document.querySelector(".conversation.has-messages");
