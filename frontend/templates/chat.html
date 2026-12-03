@@ -28,7 +28,7 @@
                     class="clear-form"
                     method="post"
                     action="{{ url_for('clear_chat') }}"
-                    onsubmit="return confirm('Clear the active conversation? This keeps the stored message archive.');"
+                    onsubmit="return confirm('Clear this conversation? The assistant will forget this chat.');"
                 >
                     <button class="clear-button" type="submit">Clear chat</button>
                 </form>
@@ -97,25 +97,6 @@
         composer.addEventListener("submit", () => {
             sendButton.disabled = true;
         });
-
-        const navigationEntry = performance.getEntriesByType("navigation")[0];
-
-        if (navigationEntry && navigationEntry.type === "reload") {
-            fetch("{{ url_for('clear_chat') }}", {
-                method: "POST",
-                headers: { "X-Requested-With": "XMLHttpRequest" }
-            })
-                .then((response) => {
-                    if (!response.ok) {
-                        throw new Error(`Request failed (${response.status})`);
-                    }
-
-                    window.location.replace("{{ url_for('home') }}");
-                })
-                .catch((error) => {
-                    window.alert(`Could not clear the chat: ${error.message}`);
-                });
-        }
     </script>
 </body>
 
