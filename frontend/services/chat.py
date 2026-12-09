@@ -1,21 +1,10 @@
-import json
-import os
-from urllib.parse import quote
-from urllib.request import Request as URLRequest, urlopen
+from services.api import request_json, session_path
 
-BACKEND_BASE_URL = os.environ.get("BACKEND_URL", "http://127.0.0.1:8000").rstrip("/")
-BACKEND_CHAT_URL = f"{BACKEND_BASE_URL}/chat"
 DEFAULT_CHAT_TITLE = "New chat"
 
 
-def create_session() -> str:
-    backend_request = URLRequest(
-        f"{BACKEND_BASE_URL}/chat/create_session",
-        method="GET",
-    )
-    with urlopen(backend_request, timeout=15) as response:
-        result = json.loads(response.read().decode("utf-8"))
-
+def create_session(token: str) -> str:
+    result = request_json("GET", "/chat/create_session", token=token)
     if not isinstance(result, str) or not result.strip():
         raise ValueError("The chat backend returned an invalid session id.")
 
@@ -26,13 +15,25 @@ def create_session() -> str:
     return session_id
 
 
-def load_chat_messages(session_id: str) -> list[dict[str, str]]:
-    history_url = f"{BACKEND_BASE_URL}/chat/{quote(session_id, safe='')}/history"
-    backend_request = URLRequest(history_url, method="GET")
+def list_chat_sessions(token: str) -> list[dict[str, str]]:
+    result = request_json("GET", "/chat/sessions", token=token)
+    if not isinstance(result, dict) or not isinstance(result.get("sessions"), list):
+        raise ValueError("The chat backend returned an invalid session list.")
 
-    with urlopen(backend_request, timeout=15) as response:
-        result = json.loads(response.read().decode("utf-8"))
+    chats: list[dict[str, str]] = []
+    for item in result["sessions"]:
+        if (
+            not isinstance(item, dict)
+            or not isinstance(item.get("session_id"), str)
+            or not isinstance(item.get("title"), str)
+        ):
+            raise ValueError("The chat backend returned an invalid session list.")
+        chats.append({"id": item["session_id"], "title": item["title"]})
+    return chats
 
+
+def load_chat_messages(token: str, session_id: str) -> list[dict[str, str]]:
+    result = request_json("GET", session_path(session_id, "/history"), token=token)
     if not isinstance(result, dict) or not isinstance(result.get("messages"), list):
         raise ValueError("The chat backend returned an invalid history response.")
 
@@ -48,41 +49,22 @@ def load_chat_messages(session_id: str) -> list[dict[str, str]]:
     return messages
 
 
-def send_chat_message(session_id: str, message: str) -> str:
-    payload = json.dumps({
-        "message": message,
-        "session_id": session_id,
-    }).encode("utf-8")
-
-    backend_request = URLRequest(
-        BACKEND_CHAT_URL,
-        data=payload,
-        headers={"Content-Type": "application/json"},
-        method="POST",
+def send_chat_message(token: str, session_id: str, message: str) -> str:
+    result = request_json(
+        "POST",
+        "/chat",
+        token=token,
+        body={"message": message, "session_id": session_id},
+        timeout=60,
     )
-
-    with urlopen(backend_request, timeout=60) as response:
-        result = json.loads(response.read().decode("utf-8"))
-
     if not isinstance(result, dict) or not isinstance(result.get("reply"), str):
         raise ValueError("The chat backend returned an invalid response.")
-
     return result["reply"]
 
 
-def clear_chat_checkpoint(session_id: str) -> None:
-    backend_request = URLRequest(
-        f"{BACKEND_BASE_URL}/chat/{quote(session_id, safe='')}/checkpoint",
-        method="DELETE",
+def clear_chat_checkpoint(token: str, session_id: str) -> None:
+    request_json(
+        "DELETE",
+        session_path(session_id, "/checkpoint"),
+        token=token,
     )
-    with urlopen(backend_request, timeout=15):
-        pass
-
-
-def title_from_message(message: str) -> str:
-    compact = " ".join(message.split())
-    if not compact:
-        return DEFAULT_CHAT_TITLE
-    if len(compact) <= 42:
-        return compact
-    return f"{compact[:41]}…"
