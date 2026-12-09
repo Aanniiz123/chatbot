@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Sign in — Chat Assistant</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+
+<body>
+    <main class="auth-card">
+        <div class="welcome-mark" aria-hidden="true">C</div>
+        <p class="eyebrow">CHAT ASSISTANT</p>
+        <h2>Sign in</h2>
+        <p class="welcome-description">Use your account to continue your chats.</p>
+
+        {% with notices = get_flashed_messages(with_categories=true) %}
+            {% for category, notice in notices %}
+                <p class="notice notice-{{ category }}" role="alert">{{ notice }}</p>
+            {% endfor %}
+        {% endwith %}
+
+        <form class="auth-form" method="post" action="{{ url_for('login_submit') }}">
+            <label for="email">Email</label>
+            <input id="email" name="email" type="email" autocomplete="email" required>
+            <label for="password">Password</label>
+            <input id="password" name="password" type="password" autocomplete="current-password" required>
+            <button type="submit">Sign in</button>
+        </form>
+
+        <p class="auth-switch">
+            No account?
+            <a href="{{ url_for('register') }}">Create one</a>
+        </p>
+    </main>
+</body>
+
+</html>

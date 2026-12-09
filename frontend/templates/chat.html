@@ -45,7 +45,7 @@
                 <div class="topbar-actions">
                     <div class="status">
                         <span class="status-dot"></span>
-                        Ready to chat
+                        {{ user_display_name or user_email }}
                     </div>
                     <form
                         class="clear-form"
@@ -54,6 +54,9 @@
                         onsubmit="return confirm('Clear this conversation? The assistant will forget this chat.');"
                     >
                         <button class="clear-button" type="submit">Clear chat</button>
+                    </form>
+                    <form class="clear-form" method="post" action="{{ url_for('logout') }}">
+                        <button class="clear-button" type="submit">Sign out</button>
                     </form>
                 </div>
             </header>

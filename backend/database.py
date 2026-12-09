@@ -21,4 +21,7 @@ SessionLocal = sessionmaker(
 
 
 def initialize_database() -> None:
+    from app.models.model import ChatMessageRecord, ChatThread, User
+
+    _ = (ChatMessageRecord, ChatThread, User)
     Base.metadata.create_all(bind=engine)

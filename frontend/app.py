@@ -1,10 +1,10 @@
 import json
 import os
+from functools import wraps
+from pathlib import Path
 from urllib.error import HTTPError, URLError
 
 from dotenv import load_dotenv
-
-load_dotenv()
 from flask import (
     Flask,
     flash,
@@ -15,13 +15,15 @@ from flask import (
     url_for,
 )
 
+load_dotenv(Path(__file__).resolve().parent / ".env")
+
+from services.auth import login as backend_login, register as backend_register
 from services.chat import (
-    DEFAULT_CHAT_TITLE,
     clear_chat_checkpoint,
     create_session,
+    list_chat_sessions,
     load_chat_messages,
     send_chat_message,
-    title_from_message,
 )
 
 app = Flask(__name__)
@@ -31,66 +33,166 @@ if not secret_key:
     raise RuntimeError("Set the FLASK_SECRET_KEY environment variable.")
 
 app.config["SECRET_KEY"] = secret_key
+app.config["SESSION_COOKIE_HTTPONLY"] = True
+app.config["SESSION_COOKIE_SAMESITE"] = "Lax"
 
 
-def _chat_entries() -> list[dict[str, str]]:
-    chats = session.get("chats")
-    if not isinstance(chats, list):
-        session["chats"] = []
-        return session["chats"]
-    return chats
+def _access_token() -> str | None:
+    token = session.get("access_token")
+    if isinstance(token, str) and token:
+        return token
+    return None
 
 
-def _remember_chat(session_id: str, title: str | None = None) -> None:
-    chats = _chat_entries()
-    for chat in chats:
-        if isinstance(chat, dict) and chat.get("id") == session_id:
-            if title is not None:
-                chat["title"] = title
-                session.modified = True
-            return
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if _access_token() is None:
+            return redirect(url_for("login"))
+        return view(*args, **kwargs)
 
-    chats.insert(
-        0,
-        {
-            "id": session_id,
-            "title": title or DEFAULT_CHAT_TITLE,
-        },
-    )
-    session.modified = True
+    return wrapped
 
 
-def get_chat_session_id() -> str:
-    current = session.get("chat_session_id")
-    if isinstance(current, str) and current:
-        _remember_chat(current)
-        return current
-
-    session_id = create_session()
-    session["chat_session_id"] = session_id
-    _remember_chat(session_id)
-    return session_id
+def _store_auth(auth: dict[str, str]) -> None:
+    session.clear()
+    session["access_token"] = auth["access_token"]
+    session["user_email"] = auth["email"]
+    session["user_display_name"] = auth["display_name"]
 
 
-def _known_session_ids() -> set[str]:
-    ids: set[str] = set()
-    for chat in _chat_entries():
-        if isinstance(chat, dict) and isinstance(chat.get("id"), str):
-            ids.add(chat["id"])
-    return ids
+def _unauthorized_redirect(error: HTTPError):
+    if error.code != 401:
+        return None
+    session.clear()
+    flash("Please sign in to continue.", "error")
+    return redirect(url_for("login"))
+
+
+def _read_backend_error(error: HTTPError) -> str:
+    try:
+        payload = json.loads(error.read().decode("utf-8"))
+    except (json.JSONDecodeError, UnicodeDecodeError, OSError):
+        return f"The server returned status {error.code}."
+    detail = payload.get("detail") if isinstance(payload, dict) else None
+    if isinstance(detail, str) and detail:
+        return detail
+    if isinstance(detail, list) and detail:
+        first = detail[0]
+        if isinstance(first, dict) and isinstance(first.get("msg"), str):
+            return first["msg"]
+    return f"The server returned status {error.code}."
+
+
+@app.get("/login")
+def login():
+    if _access_token() is not None:
+        return redirect(url_for("home"))
+    return render_template("login.html")
+
+
+@app.post("/login")
+def login_submit():
+    email = request.form.get("email", "").strip()
+    password = request.form.get("password", "")
+    if not email or not password:
+        flash("Email and password are required.", "error")
+        return redirect(url_for("login"))
+
+    try:
+        _store_auth(backend_login(email, password))
+    except HTTPError as error:
+        flash(_read_backend_error(error), "error")
+        return redirect(url_for("login"))
+    except URLError as error:
+        flash(f"Could not reach the auth server: {error.reason}", "error")
+        return redirect(url_for("login"))
+    except TimeoutError:
+        flash("The auth server timed out. Please try again.", "error")
+        return redirect(url_for("login"))
+    except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+        flash("The auth server returned an invalid response.", "error")
+        return redirect(url_for("login"))
+
+    return redirect(url_for("home"))
+
+
+@app.get("/register")
+def register():
+    if _access_token() is not None:
+        return redirect(url_for("home"))
+    return render_template("register.html")
+
+
+@app.post("/register")
+def register_submit():
+    email = request.form.get("email", "").strip()
+    password = request.form.get("password", "")
+    confirm = request.form.get("confirm_password", "")
+    display_name = request.form.get("display_name", "").strip() or None
+
+    if not email or not password:
+        flash("Email and password are required.", "error")
+        return redirect(url_for("register"))
+    if len(password) < 8:
+        flash("Password must be at least 8 characters.", "error")
+        return redirect(url_for("register"))
+    if password != confirm:
+        flash("Passwords do not match.", "error")
+        return redirect(url_for("register"))
+
+    try:
+        _store_auth(backend_register(email, password, display_name))
+    except HTTPError as error:
+        flash(_read_backend_error(error), "error")
+        return redirect(url_for("register"))
+    except URLError as error:
+        flash(f"Could not reach the auth server: {error.reason}", "error")
+        return redirect(url_for("register"))
+    except TimeoutError:
+        flash("The auth server timed out. Please try again.", "error")
+        return redirect(url_for("register"))
+    except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+        flash("The auth server returned an invalid response.", "error")
+        return redirect(url_for("register"))
+
+    return redirect(url_for("home"))
+
+
+@app.post("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
 
 
 @app.get("/")
+@login_required
 def home():
-    requested = request.args.get("session_id")
-    if requested and requested in _known_session_ids():
-        session["chat_session_id"] = requested
-
+    token = _access_token()
+    assert token is not None
+    chats: list[dict[str, str]] = []
     messages: list[dict[str, str]] = []
+
     try:
-        session_id = get_chat_session_id()
-        messages = load_chat_messages(session_id)
+        chats = list_chat_sessions(token)
+        known = {chat["id"] for chat in chats}
+        requested = request.args.get("session_id")
+        current = session.get("chat_session_id")
+
+        if requested and requested in known:
+            session["chat_session_id"] = requested
+        elif not isinstance(current, str) or current not in known:
+            if chats:
+                session["chat_session_id"] = chats[0]["id"]
+            else:
+                session["chat_session_id"] = create_session(token)
+                chats = list_chat_sessions(token)
+
+        messages = load_chat_messages(token, session["chat_session_id"])
     except HTTPError as error:
+        unauthorized = _unauthorized_redirect(error)
+        if unauthorized is not None:
+            return unauthorized
         flash(
             f"The chat backend returned status {error.code} while loading history.",
             "error",
@@ -105,41 +207,48 @@ def home():
     return render_template(
         "chat.html",
         messages=messages,
-        chats=_chat_entries(),
+        chats=chats,
         current_session_id=session.get("chat_session_id"),
+        user_email=session.get("user_email"),
+        user_display_name=session.get("user_display_name"),
     )
 
 
 @app.post("/new")
+@login_required
 def new_chat():
+    token = _access_token()
+    assert token is not None
     try:
-        session_id = create_session()
+        session["chat_session_id"] = create_session(token)
     except HTTPError as error:
+        unauthorized = _unauthorized_redirect(error)
+        if unauthorized is not None:
+            return unauthorized
         flash(f"The chat backend returned status {error.code}.", "error")
-        return redirect(url_for("home"))
     except URLError as error:
         flash(f"Could not reach the chat backend: {error.reason}", "error")
-        return redirect(url_for("home"))
     except TimeoutError:
         flash("The chat backend timed out while creating a chat.", "error")
-        return redirect(url_for("home"))
     except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
         flash("The chat backend returned an invalid session id.", "error")
-        return redirect(url_for("home"))
-
-    session["chat_session_id"] = session_id
-    _remember_chat(session_id, DEFAULT_CHAT_TITLE)
     return redirect(url_for("home"))
 
 
 @app.post("/clear")
+@login_required
 def clear_chat():
+    token = _access_token()
+    assert token is not None
     is_ajax_request = request.headers.get("X-Requested-With") == "XMLHttpRequest"
     session_id = session.get("chat_session_id")
     if session_id is not None:
         try:
-            clear_chat_checkpoint(session_id)
+            clear_chat_checkpoint(token, session_id)
         except HTTPError as error:
+            unauthorized = _unauthorized_redirect(error)
+            if unauthorized is not None:
+                return unauthorized
             if is_ajax_request:
                 return "", error.code
             flash(f"The chat backend returned status {error.code}.", "error")
@@ -155,28 +264,32 @@ def clear_chat():
             flash("The chat backend timed out while clearing the conversation.", "error")
             return redirect(url_for("home"))
 
-        _remember_chat(session_id, DEFAULT_CHAT_TITLE)
-
     if is_ajax_request:
         return "", 204
     return redirect(url_for("home"))
 
 
 @app.post("/chat")
+@login_required
 def chat():
+    token = _access_token()
+    assert token is not None
     message = request.form.get("message", "").strip()
 
     if not message:
         flash("Please enter a message.", "error")
         return redirect(url_for("home"))
 
+    session_id = session.get("chat_session_id")
     try:
-        session_id = get_chat_session_id()
-        send_chat_message(session_id, message)
-    except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
-        flash("The chat backend returned an invalid response.", "error")
-        return redirect(url_for("home"))
+        if not isinstance(session_id, str) or not session_id:
+            session_id = create_session(token)
+            session["chat_session_id"] = session_id
+        send_chat_message(token, session_id, message)
     except HTTPError as error:
+        unauthorized = _unauthorized_redirect(error)
+        if unauthorized is not None:
+            return unauthorized
         flash(f"The chat backend returned status {error.code}.", "error")
         return redirect(url_for("home"))
     except URLError as error:
@@ -185,17 +298,9 @@ def chat():
     except TimeoutError:
         flash("The chat backend timed out. Please try again.", "error")
         return redirect(url_for("home"))
-
-    chats = _chat_entries()
-    for chat in chats:
-        if (
-            isinstance(chat, dict)
-            and chat.get("id") == session_id
-            and chat.get("title") in {None, "", DEFAULT_CHAT_TITLE}
-        ):
-            chat["title"] = title_from_message(message)
-            session.modified = True
-            break
+    except (json.JSONDecodeError, UnicodeDecodeError, ValueError):
+        flash("The chat backend returned an invalid response.", "error")
+        return redirect(url_for("home"))
 
     return redirect(url_for("home"))
 

@@ -1,7 +1,9 @@
 import os
+from pathlib import Path
+
 from dotenv import load_dotenv
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parents[1] / ".env")
 
 
 class Settings:
@@ -18,6 +20,14 @@ class Settings:
             raise RuntimeError(
                 "GROQ_API_KEY is missing. Add it to backend/.env."
             )
+
+        self.JWT_SECRET = os.getenv("JWT_SECRET")
+        if not self.JWT_SECRET:
+            raise RuntimeError(
+                "JWT_SECRET is missing. Add a long random secret to backend/.env."
+            )
+        self.JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "10080"))
+        self.JWT_ALGORITHM = "HS256"
 
 
 settings = Settings()

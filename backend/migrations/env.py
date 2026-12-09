@@ -7,8 +7,10 @@ from dotenv import load_dotenv
 from sqlalchemy import engine_from_config, pool
 from sqlalchemy.engine import make_url
 
-from app.models.model import ChatMessageRecord
+from app.models.model import ChatMessageRecord, ChatThread, User
 from core.base import Base
+
+
 
 config = context.config
 
@@ -33,7 +35,7 @@ config.set_main_option(
 )
 
 target_metadata = Base.metadata
-_ = ChatMessageRecord
+_ = (ChatMessageRecord, ChatThread, User)
 
 
 def run_migrations_offline() -> None:
